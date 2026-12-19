@@ -1,5 +1,7 @@
 # Sierra Vista ACN — golden-record & worklist service
 
+**Live service:** https://sierra-vista-acn-test.onrender.com (first request may take up to ~1 minute while it wakes up; see "Accessing the deployed service").
+
 Ingests Lumenfield Health exports into **tenant-scoped golden member records** and serves an
 **explainable, prioritised CBP / COL-E worklist** per care manager. Snapshot date `2026-12-16`.
 
@@ -143,28 +145,28 @@ retry before 12/31.
 > first request wakes it up, which can take up to about a minute. Later requests are fast.
 > If the first call times out, wait a moment and retry.
 
-Replace `<host>` with the deployed URL.
+Deployed URL: https://sierra-vista-acn-test.onrender.com
 
 1. **Wake the service and check it's up** (no key needed). Retry until it returns `200`:
    ```bash
-   curl https://<host>/healthz
-   curl https://<host>/readyz        # ready once the exports are loaded
+   curl https://sierra-vista-acn-test.onrender.com/healthz
+   curl https://sierra-vista-acn-test.onrender.com/readyz        # ready once the exports are loaded
    ```
 2. **View the prioritised worklist** (care-manager key):
    ```bash
-   curl -H "X-API-Key: demo-cm-key" https://<host>/v1/worklist
+   curl -H "X-API-Key: demo-cm-key" https://sierra-vista-acn-test.onrender.com/v1/worklist
    ```
 3. **Look up a member**, using a `golden_id` from the worklist:
    ```bash
-   curl -H "X-API-Key: demo-cm-key" https://<host>/v1/members/<golden_id>
+   curl -H "X-API-Key: demo-cm-key" https://sierra-vista-acn-test.onrender.com/v1/members/<golden_id>
    ```
 4. **Log a contact outcome**, then repeat step 3 to see it in the member's history:
    ```bash
-   curl -X POST https://<host>/v1/members/<golden_id>/outcomes \
+   curl -X POST https://sierra-vista-acn-test.onrender.com/v1/members/<golden_id>/outcomes \
      -H "X-API-Key: demo-cm-key" -H "Idempotency-Key: $(uuidgen)" \
      -H "Content-Type: application/json" -d '{"outcome":"voicemail","notes":"left message"}'
    ```
-5. **Check ingest status** (admin key): open `https://<host>/admin?key=demo-admin-key` in a browser,
-   or call `curl -H "X-API-Key: demo-admin-key" https://<host>/v1/admin/status`.
+5. **Check ingest status** (admin key): open `https://sierra-vista-acn-test.onrender.com/admin?key=demo-admin-key` in a browser,
+   or call `curl -H "X-API-Key: demo-admin-key" https://sierra-vista-acn-test.onrender.com/v1/admin/status`.
 
 See `docs/ARCHITECTURE.md` and `docs/AI_USAGE.md`.
