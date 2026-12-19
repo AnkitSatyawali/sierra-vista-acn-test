@@ -1,7 +1,5 @@
 # Sierra Vista ACN — golden-record & worklist service
 
-**Live service:** https://sierra-vista-acn-test.onrender.com (first request may take up to ~1 minute while it wakes up; see "Accessing the deployed service").
-
 Ingests Lumenfield Health exports into **tenant-scoped golden member records** and serves an
 **explainable, prioritised CBP / COL-E worklist** per care manager. Snapshot date `2026-12-16`.
 
@@ -129,6 +127,16 @@ retry before 12/31.
 | Export snapshot (12-10) older than the as-of date (12-16) | n/a | freshness is exposed on every list response |
 | Age vs. measure denominators | n/a | ages are 47–84. COL-E's upper bound is 75, but gaps are taken from the vendor. Flagged for the quality team |
 
+## Lumenfield schema v2 cutover (Stage 3)
+- **Detection:** a members file is v2 if it has `"version": "v2"` or a `records` array; otherwise v1. Same endpoint, same bootstrap (`data/members_v2_*.json`).
+- **Mapping:** `merge.v2_to_v1` maps v2 onto the v1 record shape (see `docs/schema_v2_changes.md`), then the existing validation and merge run unchanged. `risk.tier "T3"` → `3`; `care_gaps` with `status: open` → `open_gaps`.
+- **Consent fails safe:** only `consent.outreach == "granted"` allows outreach. `revoked`, missing or unknown → do-not-contact. `vital_status.deceased == true` with no date still counts as deceased.
+- **Event time:** v2 rows use `record_updated_at`; v1 rows use the file `snapshot_date`. The newest event wins field by field, so v2 updates existing golden records in place (same opaque `golden_id`, so bookmarks still work). Opt-out and deceased stay sticky across versions.
+- **Contact repair:** a `wrong_number` member returns to the list when a newer source version carries a different phone.
+- **Idempotency:** raw rows are still deduped by content hash; replaying v1 and v2 in any order converges (tested).
+- **Switch:** `SV_MEMBER_SCHEMAS=v1,v2` (default). Rollback: `v1`. After v1 is retired: `v2`.
+- **Observability:** rows that fail v2 mapping are rejected with reason `v2_mapping:<reason>`; counted in `sv_v2_mapping_failures_total` on `/metrics` and logged per run as a count (no PHI).
+
 ## Cut (deliberately)
 - Postgres/RLS (the schema is RLS-ready)
 - the live paginated API client (designed: 50 rows per page, 10 rps, honours 429 `Retry-After`)
@@ -145,28 +153,28 @@ retry before 12/31.
 > first request wakes it up, which can take up to about a minute. Later requests are fast.
 > If the first call times out, wait a moment and retry.
 
-Deployed URL: https://sierra-vista-acn-test.onrender.com
+Replace `<host>` with the deployed URL.
 
 1. **Wake the service and check it's up** (no key needed). Retry until it returns `200`:
    ```bash
-   curl https://sierra-vista-acn-test.onrender.com/healthz
-   curl https://sierra-vista-acn-test.onrender.com/readyz        # ready once the exports are loaded
+   curl https://<host>/healthz
+   curl https://<host>/readyz        # ready once the exports are loaded
    ```
 2. **View the prioritised worklist** (care-manager key):
    ```bash
-   curl -H "X-API-Key: demo-cm-key" https://sierra-vista-acn-test.onrender.com/v1/worklist
+   curl -H "X-API-Key: demo-cm-key" https://<host>/v1/worklist
    ```
 3. **Look up a member**, using a `golden_id` from the worklist:
    ```bash
-   curl -H "X-API-Key: demo-cm-key" https://sierra-vista-acn-test.onrender.com/v1/members/<golden_id>
+   curl -H "X-API-Key: demo-cm-key" https://<host>/v1/members/<golden_id>
    ```
 4. **Log a contact outcome**, then repeat step 3 to see it in the member's history:
    ```bash
-   curl -X POST https://sierra-vista-acn-test.onrender.com/v1/members/<golden_id>/outcomes \
+   curl -X POST https://<host>/v1/members/<golden_id>/outcomes \
      -H "X-API-Key: demo-cm-key" -H "Idempotency-Key: $(uuidgen)" \
      -H "Content-Type: application/json" -d '{"outcome":"voicemail","notes":"left message"}'
    ```
-5. **Check ingest status** (admin key): open `https://sierra-vista-acn-test.onrender.com/admin?key=demo-admin-key` in a browser,
-   or call `curl -H "X-API-Key: demo-admin-key" https://sierra-vista-acn-test.onrender.com/v1/admin/status`.
+5. **Check ingest status** (admin key): open `https://<host>/admin?key=demo-admin-key` in a browser,
+   or call `curl -H "X-API-Key: demo-admin-key" https://<host>/v1/admin/status`.
 
 See `docs/ARCHITECTURE.md` and `docs/AI_USAGE.md`.
