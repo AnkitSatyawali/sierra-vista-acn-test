@@ -1,0 +1,18 @@
+{
+  "data": [
+    {
+      "member_id": "SYN-M-900001",
+      "code": "COL-E",
+      "service_date": "2026-12-14",
+      "received_date": "2026-12-16",
+      "note": "closes_gap"
+    },
+    {
+      "member_id": "SYN-M-900001",
+      "code": "FLU",
+      "service_date": "2026-11-20",
+      "received_date": "2026-12-05",
+      "note": "informational"
+    }
+  ]
+}

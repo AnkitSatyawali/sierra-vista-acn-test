@@ -1,0 +1,62 @@
+{
+  "snapshot_date": "2026-12-15",
+  "page": 1,
+  "page_size": 50,
+  "total_pages": 1,
+  "next_page": null,
+  "data": [
+    {
+      "member_id": "SYN-M-900001",
+      "first_name": "Test",
+      "last_name": "Newmember",
+      "sex": "M",
+      "birth_year": 1955,
+      "preferred_language": "en",
+      "phone": "(608) 555-0191",
+      "care_manager": "Dube N.",
+      "risk_tier": 3,
+      "open_gaps": ["CBP", "COL-E"],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "contact_prefs": { "phone": true, "sms": false, "do_not_contact": false },
+      "deceased_date": null
+    },
+    {
+      "member_id": "SYN-M-232663",
+      "first_name": "Patricia",
+      "last_name": "Jefferies",
+      "sex": "F",
+      "birth_year": 1949,
+      "preferred_language": "en",
+      "phone": "(503) 555-0199",
+      "care_manager": "Dube N.",
+      "risk_tier": 2,
+      "open_gaps": ["CBP"],
+      "last_contact_at": "2026-12-12T15:00:00Z",
+      "last_contact_outcome": "voicemail",
+      "contact_prefs": { "phone": true, "sms": false, "do_not_contact": false },
+      "deceased_date": null
+    },
+    {
+      "member_id": "SYN-M-900002",
+      "first_name": "Test",
+      "last_name": "Optedout",
+      "sex": "F",
+      "birth_year": 1960,
+      "preferred_language": "es",
+      "phone": "(608) 555-0192",
+      "care_manager": "Dube N.",
+      "risk_tier": 3,
+      "open_gaps": ["COL-E"],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "contact_prefs": { "phone": true, "sms": false, "do_not_contact": true },
+      "deceased_date": null
+    },
+    {
+      "first_name": "Missing",
+      "last_name": "Memberid",
+      "open_gaps": ["CBP"]
+    }
+  ]
+}

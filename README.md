@@ -22,17 +22,45 @@ docker build -t sv-acn . && docker run -p 8000:8000 sv-acn
 Demo keys (send `X-API-Key`): `demo-admin-key` (admin), `demo-cm-key` (care manager "Dube N."),
 `demo-other-tenant-key` (a second, empty tenant for isolation checks). Override with `SV_API_KEYS`.
 
-| Endpoint | Purpose |
-|---|---|
-| `GET /healthz`, `GET /readyz` | liveness; readiness + data freshness |
-| `GET /v1/members/{golden_id}` | lookup by opaque ID, with field lineage and outcomes |
-| `GET /v1/members?care_manager=&gap=` | filter (no names in URLs) |
-| `POST /v1/members/search` `{"name": "..."}` | name search in the body so PHI stays out of URLs and logs |
-| `GET /v1/worklist?care_manager=` | ranked list with a `why` on every row; care managers only see their own |
-| `POST /v1/members/{id}/outcomes` | durable, attributed outcome; supports an `Idempotency-Key` header |
-| `POST /v1/admin/ingest/{members\|claims}` | ingest one export page |
-| `GET /admin?key=…`, `GET /v1/admin/status` | runs, counts, issues, rejected rows (no PHI) |
-| `GET /metrics` | basic counters |
+Auth key: `X-API-Key: <key>` (or `Authorization: Bearer <key>`). Missing/unknown key → 401; non-admin key on an admin route → 403.
+
+| Endpoint | Required headers | Purpose |
+|---|---|---|
+| `GET /healthz`, `GET /readyz` | none | liveness; readiness + data freshness |
+| `GET /v1/members/{golden_id}` | `X-API-Key` (any role) | lookup by opaque ID, with field lineage and outcomes |
+| `GET /v1/members?care_manager=&gap=` | `X-API-Key` (any role) | filter (no names in URLs) |
+| `POST /v1/members/search` `{"name": "..."}` | `X-API-Key` (any role), `Content-Type: application/json` | name search in the body so PHI stays out of URLs and logs |
+| `GET /v1/worklist?care_manager=` | `X-API-Key` (any role) | ranked list with a `why` on every row; care managers only see their own |
+| `POST /v1/members/{id}/outcomes` | `X-API-Key` (any role), `Content-Type: application/json`; optional `Idempotency-Key` (≤100 chars) | durable, attributed outcome; same `Idempotency-Key` returns the original instead of a duplicate. Body (JSON): `outcome` (required: `reached` \| `voicemail` \| `no_answer` \| `wrong_number` \| `refused`), `contacted_at` (optional ISO-8601, defaults to now, stored UTC), `notes` (optional, ≤1000 chars). `logged_by` comes from the API key |
+| `POST /v1/admin/ingest/{members\|claims}?file_name=` | `X-API-Key` (admin), `Content-Type: application/json` | ingest one export page |
+| `GET /v1/admin/status` | `X-API-Key` (admin) | runs, counts, issues, rejected rows as JSON (no PHI) |
+| `GET /admin` | `X-API-Key` (admin); `?key=` fallback for browsers only | HTML status page: runs, counts, issues, rejected rows (no PHI) |
+| `GET /metrics` | none | basic counters |
+
+### Logging a contact outcome
+`POST /v1/members/{golden_id}/outcomes` records a care-manager call. It is durable and attributed.
+
+```bash
+curl -X POST "$HOST/v1/members/<golden_id>/outcomes" \
+  -H "X-API-Key: demo-cm-key" -H "Idempotency-Key: <uuid>" -H "Content-Type: application/json" \
+  -d '{"outcome":"voicemail","contacted_at":"2026-12-16T14:30:00Z","notes":"left message"}'
+```
+
+| Field | Required | Rules |
+|---|---|---|
+| `outcome` | yes | `reached`, `voicemail`, `no_answer`, `wrong_number`, `refused` |
+| `contacted_at` | no | ISO-8601, defaults to now, stored in UTC |
+| `notes` | no | ≤1000 chars |
+
+- **Attribution:** `logged_by` comes from the API key and is never taken from the body. `logged_at` is set by the server.
+- **Persistence:** the outcome row and an `outcome.create` audit entry are written in one transaction to SQLite on disk.
+- **Idempotent retries:** a repeated `Idempotency-Key` returns the original outcome with `replayed: true` and writes nothing new.
+- **Suppressed members:** outcomes for deceased or opted-out members are still saved for audit, and the response includes a `warning`.
+- **Worklist effect (immediate):**
+  - `no_answer` or `voicemail` defers the member 7 days.
+  - `reached` or `refused` defers the member 30 days.
+  - `wrong_number` removes the member and flags contact repair.
+- **Responses:** `201` when created, `404` for an unknown member or another tenant's member, `422` for a bad outcome value.
 
 ## How it works
 - **Raw layer, append-only:** rows are deduplicated on `(tenant, source, member_id, content_hash)`.
@@ -107,9 +135,36 @@ retry before 12/31.
 - a background job queue
 - p95 load testing (local lookups take about 1–3 ms)
 - a worklist UI (out of scope)
+- outcome ownership check: any care manager in the tenant can log an outcome for any member (the worklist itself is scoped)
+- `Idempotency-Key` is scoped per tenant, not per member, so callers should send a UUID
 
-## Deploy
-Push to GitHub, create a **Render → New Web Service → Docker** service, and set the health check
-path to `/healthz`. SQLite lives at `SV_DB_PATH`; attach a disk so outcomes survive restarts.
+## Accessing the deployed service
+> **The first request may be slow, so please be patient.** The service sleeps when idle, and the
+> first request wakes it up, which can take up to about a minute. Later requests are fast.
+> If the first call times out, wait a moment and retry.
+
+Replace `<host>` with the deployed URL.
+
+1. **Wake the service and check it's up** (no key needed). Retry until it returns `200`:
+   ```bash
+   curl https://<host>/healthz
+   curl https://<host>/readyz        # ready once the exports are loaded
+   ```
+2. **View the prioritised worklist** (care-manager key):
+   ```bash
+   curl -H "X-API-Key: demo-cm-key" https://<host>/v1/worklist
+   ```
+3. **Look up a member**, using a `golden_id` from the worklist:
+   ```bash
+   curl -H "X-API-Key: demo-cm-key" https://<host>/v1/members/<golden_id>
+   ```
+4. **Log a contact outcome**, then repeat step 3 to see it in the member's history:
+   ```bash
+   curl -X POST https://<host>/v1/members/<golden_id>/outcomes \
+     -H "X-API-Key: demo-cm-key" -H "Idempotency-Key: $(uuidgen)" \
+     -H "Content-Type: application/json" -d '{"outcome":"voicemail","notes":"left message"}'
+   ```
+5. **Check ingest status** (admin key): open `https://<host>/admin?key=demo-admin-key` in a browser,
+   or call `curl -H "X-API-Key: demo-admin-key" https://<host>/v1/admin/status`.
 
 See `docs/ARCHITECTURE.md` and `docs/AI_USAGE.md`.
